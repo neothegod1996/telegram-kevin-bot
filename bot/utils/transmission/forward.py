@@ -81,6 +81,10 @@ async def forward_message(
             )
 
         still_pending = await engine.filter_pending_routes(message, pending_routes)
+        require_bot_message = any(
+            route.topic_map is None or bool((route.paid_media or {}).get("status"))
+            for route in still_pending
+        )
 
         if still_pending and message.media:
             try:
@@ -101,6 +105,7 @@ async def forward_message(
                         message=message,
                         progress_msg=progress_msg,
                         should_abort=should_abort,
+                        require_bot_message=require_bot_message,
                     )
                 else:
                     await bot.send_message(
@@ -125,9 +130,12 @@ async def forward_message(
                     needs_text_log = True
                     break
         if needs_text_log and message.text and not message.media:
-            delivered_log = await bot.send_message(
-                Config.FILES_LOG, message.text, reply_markup=message.reply_markup
-            )
+            if require_bot_message:
+                delivered_log = await bot.send_message(
+                    Config.FILES_LOG, message.text, reply_markup=message.reply_markup
+                )
+            else:
+                delivered_log = message
 
         failed_destinations: list[int] = []
         for route in pending_routes:
