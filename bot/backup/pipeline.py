@@ -44,34 +44,33 @@ async def run_telegram_then_notion(
         await rollback_message_delivery(bot, app, message.chat.id, message.id)
         raise
 
-    notion_on = notion_enabled_for_user(user_id, notion_requested) and notion_indexing_enabled()
-    if not notion_on:
-        _cleanup_retained(fwd)
-        return fwd, None
-
-    if should_abort and await should_abort():
-        _cleanup_retained(fwd)
-        await rollback_message_delivery(bot, app, message.chat.id, message.id)
-        raise CancelledError
-
     try:
-        notion_report = await backup_message_to_notion(
-            bot,
-            app,
-            message,
-            user_id,
-            file_path=fwd.retained_path,
-            should_abort=should_abort,
-        )
-    except CancelledError:
+        notion_on = notion_enabled_for_user(user_id, notion_requested) and notion_indexing_enabled()
+        if not notion_on:
+            return fwd, None
+
+        if should_abort and await should_abort():
+            await rollback_message_delivery(bot, app, message.chat.id, message.id)
+            raise CancelledError
+
+        try:
+            notion_report = await backup_message_to_notion(
+                bot,
+                app,
+                message,
+                user_id,
+                file_path=fwd.retained_path,
+                should_abort=should_abort,
+            )
+        except CancelledError:
+            await rollback_message_delivery(bot, app, message.chat.id, message.id)
+            raise
+        if should_abort and await should_abort():
+            await rollback_message_delivery(bot, app, message.chat.id, message.id)
+            raise CancelledError
+        return fwd, notion_report
+    finally:
         _cleanup_retained(fwd)
-        await rollback_message_delivery(bot, app, message.chat.id, message.id)
-        raise
-    _cleanup_retained(fwd)
-    if should_abort and await should_abort():
-        await rollback_message_delivery(bot, app, message.chat.id, message.id)
-        raise CancelledError
-    return fwd, notion_report
 
 
 def _cleanup_retained(fwd: ForwardResult) -> None:
