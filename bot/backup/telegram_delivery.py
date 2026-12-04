@@ -27,6 +27,7 @@ class ChannelRoute:
     topic_id: Optional[int] = None
     paid_media: Optional[dict[str, Any]] = None
     mirror_topics: bool = False
+    topic_map: dict[str, int] | None = None
 
     @classmethod
     def from_user_channel(cls, channel: dict, *, mirror_topics: bool = False) -> "ChannelRoute":
@@ -35,6 +36,7 @@ class ChannelRoute:
             topic_id=channel.get("topic_id"),
             paid_media=channel.get("paid_media"),
             mirror_topics=mirror_topics,
+            topic_map=channel.get("topic_map"),
         )
 
 
@@ -175,7 +177,20 @@ class TelegramDeliveryEngine:
 
         kwargs: dict[str, Any] = {}
         topic_id = route.topic_id
-        if route.mirror_topics and topic_id is None:
+        if route.topic_map is not None:
+            source_topic = getattr(message, "topic", None)
+            source_topic_id = (
+                getattr(source_topic, "id", None)
+                or getattr(message, "message_thread_id", None)
+                or 1
+            )
+            key = str(source_topic_id)
+            if key not in route.topic_map:
+                raise RuntimeError(f"No destination configured for source topic {source_topic_id}")
+            topic_id = route.topic_map[key]
+            if topic_id == 1:
+                topic_id = None
+        elif route.mirror_topics and topic_id is None:
             from bot.utils.transmission.topics import resolve_destination_topic
 
             topic_id = await resolve_destination_topic(app, message, dest_id)
