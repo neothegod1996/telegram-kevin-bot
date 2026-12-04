@@ -105,6 +105,7 @@ async def upload_media(
     progress_msg,
     *,
     should_abort: Optional[ShouldAbort] = None,
+    require_bot_message: bool = True,
 ):
     await bot.floodwait_handler(
         progress_msg.edit, "Starting upload...", should_abort=should_abort
@@ -162,5 +163,6 @@ async def upload_media(
             raise CancelledError
         raise Exception("Failed to upload message")
 
-    log = await bot.get_messages(log.chat.id, log.id)
+    if require_bot_message:
+        log = await bot.get_messages(log.chat.id, log.id)
     return log, file_path
