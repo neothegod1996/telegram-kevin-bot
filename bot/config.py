@@ -40,6 +40,9 @@ class Config(object):
     SLEEP_TIME = int(os.environ.get("SLEEP_TIME", 60))
     # Pause after each batch item that actually hits Telegram (not empty ID gaps / ledger skips).
     BATCH_SLEEP_TIME = int(os.environ.get("BATCH_SLEEP_TIME", 3))
+    # Recoverable per-message failures are retried automatically before pausing.
+    BATCH_AUTO_RETRY_ATTEMPTS = int(os.environ.get("BATCH_AUTO_RETRY_ATTEMPTS", 3))
+    BATCH_AUTO_RETRY_DELAY = int(os.environ.get("BATCH_AUTO_RETRY_DELAY", 120))
     BATCH_AUTO_RESUME_ON_START = is_enabled(
         os.environ.get("BATCH_AUTO_RESUME_ON_START", "false"), False
     )

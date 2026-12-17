@@ -268,19 +268,42 @@ async def run_batch_loop(
         await db.batch_tasks.set_worker_state(
             task_id, worker_phase=WorkerPhase.PROCESSING.value, worker_message_id=msg_id
         )
-        try:
-            counted, throttle = await process_message_item(
-                bot,
-                app,
-                chat_id,
-                msg_id,
-                user_id,
-                notion,
-                source_topic_id=task.get("source_topic_id"),
-                task_id=task_id,
+        cancelled = False
+        attempt = 0
+        max_retries = getattr(Config, "BATCH_AUTO_RETRY_ATTEMPTS", 0)
+        retry_delay = getattr(Config, "BATCH_AUTO_RETRY_DELAY", 120)
+        while True:
+            try:
+                counted, throttle = await process_message_item(
+                    bot,
+                    app,
+                    chat_id,
+                    msg_id,
+                    user_id,
+                    notion,
+                    source_topic_id=task.get("source_topic_id"),
+                    task_id=task_id,
+                )
+            except CancelledError:
+                await db.batch_tasks.update_progress(task_id, msg_id, count)
+                cancelled = True
+                break
+            if counted is not None or attempt >= max_retries:
+                break
+            # Recoverable failure (e.g. a Telegram timeout): wait and retry the same
+            # message, exactly as a manual Resume would, before pausing the task.
+            attempt += 1
+            delay = retry_delay * (2 ** (attempt - 1))
+            logger.warning(
+                "Task %s: message %s failed; automatic retry %s/%s in %ss",
+                task_id, msg_id, attempt, max_retries, delay,
             )
-        except CancelledError:
-            await db.batch_tasks.update_progress(task_id, msg_id, count)
+            if await interruptible_sleep(delay, should_stop, interval=5):
+                break
+        if cancelled:
+            break
+        if counted is None and attempt and await should_stop():
+            # Paused/cancelled by the operator while waiting to retry.
             break
         if counted is None:
             # An API failure, partial delivery or Notion failure is recoverable.

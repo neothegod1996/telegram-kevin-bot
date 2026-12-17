@@ -125,6 +125,35 @@ class TestSafeCheckpoint(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(db.task['retry_message_id'],11)
         self.assertEqual(db.task['status'],'paused');self.assertEqual(count,1)
 
+    async def test_recoverable_failure_is_retried_automatically(self):
+        state=self.initial()
+        db=FakeTaskDB(state)
+        processed=[]
+        failures={11:1}
+        async def process(*a,**k):
+            processed.append(a[3])
+            if failures.get(a[3]):
+                failures[a[3]]-=1
+                return None,False
+            return True,False
+        run,_=self.worker(db,process)
+        run.__globals__['Config']=SimpleNamespace(BATCH_SLEEP_TIME=0,BATCH_AUTO_RETRY_ATTEMPTS=3,BATCH_AUTO_RETRY_DELAY=0)
+        count=await run(MagicMock(),MagicMock(),state,77,1)
+        self.assertEqual(processed,[10,11,11,12]);self.assertEqual(count,3)
+        self.assertEqual(db.task['current_message_id'],13);self.assertEqual(db.task['status'],'running')
+
+    async def test_pauses_after_automatic_retries_are_exhausted(self):
+        state=self.initial()
+        db=FakeTaskDB(state)
+        processed=[]
+        async def process(*a,**k):
+            processed.append(a[3]);return (None,False) if a[3]==11 else (True,False)
+        run,_=self.worker(db,process)
+        run.__globals__['Config']=SimpleNamespace(BATCH_SLEEP_TIME=0,BATCH_AUTO_RETRY_ATTEMPTS=2,BATCH_AUTO_RETRY_DELAY=0)
+        await run(MagicMock(),MagicMock(),state,77,1)
+        self.assertEqual(processed,[10,11,11,11]);self.assertEqual(db.task['retry_message_id'],11)
+        self.assertEqual(db.task['status'],'paused')
+
     async def test_resume_retries_failed_message_not_earlier_success(self):
         state=self.initial()
         db=FakeTaskDB(state)
